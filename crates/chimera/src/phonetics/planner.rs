@@ -101,6 +101,9 @@ pub fn expand(ipa: &str) -> Option<&'static [&'static str]> {
         "iu̝" => &["i", "u̝"],
         "ey" => &["e", "y"],
         "iy" => &["i", "y"],
+        // Dutch ij/ei and ou/au (ui is `œy`, above)
+        "ɛi" => &["ɛ", "i"],
+        "ɑu" => &["ɑ", "u"],
         "ɚ" => &["ɝ"],
         // rising diphthongs: a short close glide into the main vowel (Mandarin's medials: 话 ua,
         // 天 iɛ, 学 yɛ), written as one nucleus so the glide sings on the beat, inside the note

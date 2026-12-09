@@ -14,7 +14,7 @@ use chimera::phonetics::sing::{self, MelismaOptions, NoteOnOptions, SongOptions,
 use chimera::phonetics::english::EnglishG2P;
 use chimera::phonetics::mandarin::MandarinLexicon;
 use chimera::phonetics::syllables::{Lang, lyrics_in};
-use chimera::phonetics::{Segment, Syllable, finnish, ipa, songs, turkish, vowel_data};
+use chimera::phonetics::{Segment, Syllable, dutch, finnish, ipa, songs, turkish, vowel_data};
 use chimera::voice::human_airway::HumanAirway;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -137,6 +137,7 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
         // every built-in front end: pinyin, English or Turkish (`lang`, the language of
         // Latin-script words; unset: English), Korean, Russian, and Mandarin once its lexicon is loaded
         "lyricsToSyllables" => to_json(&lyrics_in(&arg::<String>(req, "text")?, &st.g2p, &st.mandarin, arg::<Option<Lang>>(req, "lang")?.unwrap_or_default())),
+        "nlPhrases" => to_json(&dutch::to_phrases(&arg::<String>(req, "text")?)),
         // Turkish and Finnish need no dictionary: their spelling rules are the G2P
         "trPhrases" => to_json(&turkish::to_phrases(&arg::<String>(req, "text")?)),
         "fiPhrases" => to_json(&finnish::to_phrases(&arg::<String>(req, "text")?)),
