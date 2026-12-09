@@ -18,7 +18,7 @@ use super::japanese::Japanese;
 use super::korean::Korean;
 use super::mandarin::{Mandarin, MandarinLexicon, Pinyin};
 use super::russian::Russian;
-use super::dutch::Dutch;
+use super::dutch::{Dutch, PinyinBesideDutch};
 use super::finnish::Finnish;
 use super::turkish::Turkish;
 use super::planner::is_vowel;
@@ -357,7 +357,7 @@ pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: 
     match lang {
         Lang::En => read_lyrics(text, &[&Pinyin, &English(g2p), &Korean, &Russian, &Japanese, &Mandarin(zh)]),
         Lang::Tr => read_lyrics(text, &[&Pinyin, &Turkish, &Korean, &Russian, &Japanese, &Mandarin(zh)]),
-        Lang::Nl => read_lyrics(text, &[&Pinyin, &Dutch, &Korean, &Russian, &Japanese, &Mandarin(zh)]),
+        Lang::Nl => read_lyrics(&super::dutch::normalize_nfc(text), &[&PinyinBesideDutch, &Dutch, &Korean, &Russian, &Japanese, &Mandarin(zh)]),
         Lang::Fi => {
             let nfc = super::finnish::normalize_nfc(text);
             let mut out = read_lyrics(&nfc, &[&Pinyin, &Finnish, &Korean, &Russian, &Japanese, &Mandarin(zh)]);

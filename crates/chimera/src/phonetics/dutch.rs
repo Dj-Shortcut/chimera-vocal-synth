@@ -9,20 +9,22 @@
 //!
 //! What spelling doesn't say is which "e" is a schwa, and where the stress is. Both are rules of
 //! thumb here:
-//! - the prefixes be-, ge-, ver- are schwa syllables and the rest of the word is read as a word of
-//!   its own ("ge-geven" [ɣəɣevən], while "geven", "beter", "verder" have no prefix: what would
-//!   be left is a single schwa syllable);
-//! - a final -e, -en, -el, -er, -em, -es, -end, -erd, -eld is a schwa, and so is a medial open
-//!   "e" ("kinderen" [kɪndəɾən], "telefoon" [teləfon]) and one closed by r, l or n;
+//! - the prefixes be-, ge-, ver- are schwa syllables (her- and ont- keep their vowel) and the rest
+//!   of the word is read as a word of its own ("ge-geven" [ɣəɣevən], "ver-teld" [vəɾtɛlt], while
+//!   "geven", "beter", "verder" have no prefix: what would be left is a single schwa syllable);
+//! - a final -e, -en, -el, -er, -em, -es, -end, -erd, -eld, -ert, -elt is a schwa, and so is a
+//!   medial open "e" ("kinderen" [kɪndəɾən], "telefoon" [teləfon]) and one closed by r, l or n
+//!   ("wandelde"), except in the syllable before a last schwa syllable that starts with another
+//!   consonant, where the stem's stress is ("opgeven" [ɔpxevən], "opmerken", "momenten");
 //! - -ig and -lijk are [əx] and [lək];
 //! - stress is on the first full vowel after any prefix, unless the word ends in a suffix that
-//!   takes it ("muziek", "station", "fantastisch").
+//!   takes it ("muziek", "station", "fantastisch") or an acute says where it is ("vóór", "dát").
 //!
 //! The rules read a compound as one word, so a compound whose parts meet at a vowel goes wrong
 //! ("opeten"); a hyphen says where the parts are ("op-eten"). Loans are read as Dutch.
 
 use super::english::{Phrase, is_phrase_punct, split_keeping};
-use super::mandarin::MandarinLexicon;
+use super::mandarin::{MandarinLexicon, Pinyin};
 use super::syllables::{FrontEnd, Lang, lyrics_in};
 use super::{Intonation, Segment, Syllable};
 
@@ -52,26 +54,34 @@ struct Letter {
     c: char,
     brk: bool,
     force: Force,
+    /// an acute, or ˈ before the letter in a respelling: the word's stress is on this vowel
+    /// ("vóór", "dát", "één")
+    stress: bool,
 }
 
 fn letter(c: char) -> Option<Letter> {
     let l = c.to_lowercase().next().unwrap_or(c);
-    let plain = |c| Some(Letter { c, brk: false, force: Force::None });
-    let brk = |c| Some(Letter { c, brk: true, force: Force::None });
+    let plain = |c| Some(Letter { c, brk: false, force: Force::None, stress: false });
+    let brk = |c| Some(Letter { c, brk: true, force: Force::None, stress: false });
+    let acute = |c| Some(Letter { c, brk: false, force: Force::None, stress: true });
     match l {
         'a'..='z' => plain(l),
-        'é' => Some(Letter { c: 'e', brk: false, force: Force::Long }),
-        'è' | 'ê' => Some(Letter { c: 'e', brk: false, force: Force::Short }),
-        'ə' => Some(Letter { c: 'e', brk: false, force: Force::Schwa }),
+        'é' => Some(Letter { c: 'e', brk: false, force: Force::Long, stress: true }),
+        'è' | 'ê' => Some(Letter { c: 'e', brk: false, force: Force::Short, stress: false }),
+        'ə' => Some(Letter { c: 'e', brk: false, force: Force::Schwa, stress: false }),
         'ë' => brk('e'),
         'ï' => brk('i'),
         'ö' => brk('o'),
         'ü' => brk('u'),
         'ä' => brk('a'),
-        'á' | 'à' | 'â' => plain('a'),
-        'ó' | 'ò' | 'ô' => plain('o'),
-        'í' | 'ì' | 'î' => plain('i'),
-        'ú' | 'ù' | 'û' => plain('u'),
+        'á' => acute('a'),
+        'ó' => acute('o'),
+        'í' => acute('i'),
+        'ú' => acute('u'),
+        'à' | 'â' => plain('a'),
+        'ò' | 'ô' => plain('o'),
+        'ì' | 'î' => plain('i'),
+        'ù' | 'û' => plain('u'),
         'ç' => plain('s'),
         _ => None,
     }
@@ -155,10 +165,12 @@ fn units(w: &[Letter]) -> Vec<Unit> {
     };
     let starts_with = |s: &str| s.chars().enumerate().all(|(k, c)| ch(k) == c);
     let mut out: Vec<Unit> = Vec::with_capacity(n);
+    let mut seen_vowel = false;
     let mut i = 0;
     while i < n {
         let c = ch(i);
         if is_v(i) {
+            seen_vowel = true;
             let f = w[i].force;
             let (c1, c2) = (g(i + 1), g(i + 2));
             // "museum": e-um, not eu
@@ -211,7 +223,10 @@ fn units(w: &[Letter]) -> Vec<Unit> {
             continue;
         }
         let (c1, c2) = (ch(i + 1), ch(i + 2));
-        let seen_vowel = out.iter().any(|u| u.vowel);
+        let before = |back: usize| i.checked_sub(back).map_or('\0', ch);
+        // a part of the word ends before this h: "op-halen", "uit-halen", "vast-houden",
+        // "recht-hoek", "groot-heid"
+        let h_apart = (c == 'p' && i == 1 && before(1) == 'o') || (c == 't' && (before(1) == 's' || (before(1) == 'h' && before(2) == 'c') || (before(1) == 'i' && before(2) == 'u') || (c2 == 'e' && ch(i + 3) == 'i' && ch(i + 4) == 'd')));
         let u = if c == 's' && c1 == 'c' && c2 == 'h' {
             // "-isch", "-ische" are [is], [isə]; elsewhere sch is [sx]
             let isch = i > 0 && ch(i - 1) == 'i' && (i + 3 == n || (i + 4 == n && ch(i + 3) == 'e'));
@@ -220,7 +235,8 @@ fn units(w: &[Letter]) -> Vec<Unit> {
             Unit::c(&["tʃ"], i, i + 3)
         } else if c == 'c' && c1 == 'h' {
             Unit::c(&["x"], i, i + 2).closing()
-        } else if c == 'n' && c1 == 'g' && !((i == 2 && starts_with("aange")) || (i == 1 && (starts_with("inge") || starts_with("onge")))) {
+        } else if c == 'n' && c1 == 'g' && !(i + 2 < n && ((i == 2 && starts_with("aang")) || (i == 1 && (starts_with("ing") || starts_with("ong"))))) {
+            // not in "in-gang", "on-geluk", "aan-gaan": there the n and the g are each said
             let mut u = Unit::c(&["ŋ"], i, i + 2).closing();
             u.split = true;
             u.ng = true;
@@ -228,11 +244,15 @@ fn units(w: &[Letter]) -> Vec<Unit> {
         } else if c == 'n' && c1 == 'k' {
             Unit::c(&["ŋ"], i, i + 1)
         } else if c == 's' && c1 == 'j' {
-            Unit::c(&["ʃ"], i, i + 2)
-        } else if c == 't' && c1 == 'h' {
+            // "kus-je", "tas-je": the vowel before is short (a long one is written double: "baasje")
+            Unit::c(&["ʃ"], i, i + 2).closing()
+        } else if c == 't' && c1 == 'h' && !h_apart {
             Unit::c(&["t"], i, i + 2)
-        } else if c == 'p' && c1 == 'h' {
+        } else if c == 'p' && c1 == 'h' && !h_apart {
             Unit::c(&["f"], i, i + 2)
+        } else if c == 'h' && i + 1 == n && seen_vowel {
+            // "joh", "bah": a last h is written, not said, and the vowel is short
+            Unit::c(&[], i, i + 1)
         } else if c == 'q' && c1 == 'u' {
             Unit::c(&["k", "ʋ"], i, i + 2)
         } else if c == 'c' && c1 == 'k' {
@@ -242,6 +262,9 @@ fn units(w: &[Letter]) -> Vec<Unit> {
         } else if c == 't' && c1 == 'i' && c2 == 'e' && (i + 3 == n || (i + 4 == n && ch(i + 3) == 's')) && seen_vowel && ch(i.wrapping_sub(1)) != 's' {
             // "politie", "vakantie": [tsi]
             Unit::c(&["t", "s"], i, i + 1)
+        } else if c == 't' && c1 == 'i' && c2 == 'o' && ch(i + 3) == 'n' && seen_vowel && ch(i.wrapping_sub(1)) != 's' {
+            // "station", "nationaal": [ʃ], and the i is not a syllable
+            Unit::c(&["ʃ"], i, i + 2)
         } else if c == 'c' && c1 == 'c' && "eiy".contains(c2) {
             Unit::c(&["k", "s"], i, i + 2).closing()
         } else if c == 'c' && ("eiy".contains(c1)) {
@@ -269,8 +292,10 @@ struct Syl {
     coda: Vec<&'static str>,
     /// where its letters start in the word
     text: usize,
-    /// an unstressed prefix (be-, ge-, ver-, ont-)
+    /// an unstressed prefix (be-, ge-, ver-, her-, ont-)
     prefix: bool,
+    /// its vowel is written with the word's stress ([`Letter::stress`])
+    marked: bool,
     stressed: bool,
 }
 
@@ -310,14 +335,20 @@ fn devoiced(s: &'static str) -> &'static str {
 }
 
 /// The letters after a final "e" that leave it a schwa ("lopen", "tafel", "lopend", "wereld").
-const SCHWA_TAILS: &[&str] = &["", "n", "l", "r", "m", "ns", "rs", "ls", "ms", "nd", "rd", "ld", "nds", "rds"];
+const SCHWA_TAILS: &[&str] = &["", "n", "l", "r", "m", "ns", "rs", "ls", "ms", "nd", "rd", "ld", "md", "nds", "rds", "rt", "lt", "mt"];
+
+/// The letters of `w` from `from` on, when they are few enough to be an ending (a longer tail
+/// comes back cut short, and matches none: a word of any length costs the same to read).
+fn tail(w: &[Letter], from: usize) -> String {
+    w[from.min(w.len())..].iter().take(7).map(|l| l.c).collect()
+}
 
 /// Whether the last vowel of `w` is a schwa when it ends a word of more than one syllable.
 fn final_schwa(w: &[Letter], u: &Unit) -> bool {
-    let tail: String = w[u.b..].iter().map(|l| l.c).collect();
     if u.fixed.is_some() {
         return false;
     }
+    let tail = tail(w, u.b);
     let before = u.a.checked_sub(1).map_or('\0', |p| w[p].c);
     match u.single {
         'e' if u.force == Force::None => {
@@ -333,11 +364,18 @@ fn final_schwa(w: &[Letter], u: &Unit) -> bool {
 
 /// A word's letters → syllables, appended to `out`; `off` is where `w` starts in the whole word.
 fn read(w: &[Letter], off: usize, out: &mut Vec<Syl>) {
+    read_after(w, off, out, 0);
+}
+
+/// [`read`], `prefixes` unstressed prefixes into the word: two at most ("ver-ont-schuldigen"), so
+/// that a word of any length is read in a loop's time and depth ("gegegege…").
+fn read_after(w: &[Letter], off: usize, out: &mut Vec<Syl>, prefixes: usize) {
     // an unstressed prefix, then the rest as a word of its own
-    const PREFIXES: &[(&str, &[&str], &str, &[&str])] = &[("be", &["b"], "ə", &[]), ("ge", &["ɣ"], "ə", &[]), ("ver", &["v"], "ə", &["ɾ"]), ("ont", &[], "ɔ", &["n", "t"])];
-    for (p, onset, nucleus, coda) in PREFIXES {
+    const PREFIXES: &[(&str, &[&str], &str, &[&str])] =
+        &[("be", &["b"], "ə", &[]), ("ge", &["ɣ"], "ə", &[]), ("ver", &["v"], "ə", &["ɾ"]), ("her", &["h"], "ɛ", &["ɾ"]), ("ont", &[], "ɔ", &["n", "t"])];
+    for (p, onset, nucleus, coda) in PREFIXES.iter().filter(|_| prefixes < 2) {
         let n = p.chars().count();
-        if w.len() <= n || !p.chars().zip(w).all(|(c, l)| l.c == c && !l.brk && l.force == Force::None) {
+        if w.len() <= n || !p.chars().zip(w).all(|(c, l)| l.c == c && !l.brk && l.force == Force::None && !l.stress) {
             continue;
         }
         let rest = &w[n..];
@@ -355,13 +393,38 @@ fn read(w: &[Letter], off: usize, out: &mut Vec<Syl>) {
         } else {
             valid_onset(&lead)
         };
-        // "beter", "geven", "verder", "bezig": no prefix, the rest would be one schwa syllable
-        if !ok || (vowels.len() == 1 && final_schwa(rest, first)) {
+        // "beter", "geven", "verder", "bezig": no prefix, the rest would be one schwa syllable.
+        // But a verb's stem is one: "ver-teld", "ge-beld", "be-kend", "ver-telt", and after ver-
+        // and her- "ver-tel", "her-stel" ("gevel", "bedel" have none)
+        let stem = vowels.len() == 1 && first.single == 'e' && {
+            let t = tail(rest, first.b);
+            matches!(t.as_str(), "ld" | "nd" | "rd" | "lt" | "nt" | "rt") || (n == 3 && t == "l")
+        };
+        if !ok || (vowels.len() == 1 && final_schwa(rest, first) && !stem) {
             continue;
         }
-        out.push(Syl { onset: onset.to_vec(), nucleus, coda: coda.to_vec(), text: off, prefix: true, stressed: false });
-        read(rest, off + n, out);
-        return;
+        // "her-halen", "her-kend"; not "herberg", "hertog", "herrie"
+        if *p == "her" && vowels.len() == 1 && !stem {
+            continue;
+        }
+        out.push(Syl { onset: onset.to_vec(), nucleus, coda: coda.to_vec(), text: off, prefix: true, marked: false, stressed: false });
+        return read_after(rest, off + n, out, prefixes + 1);
+    }
+    // a first part before a prefix, each read as a word: "on-bekend", "af-gebeld", "voor-gesteld",
+    // "over-gebleven" (not "op-geven": "geven" has no prefix)
+    const PARTS: &[&str] = &["on", "aan", "af", "in", "op", "uit", "om", "mee", "toe", "voor", "na", "door", "bij", "weg", "neer", "over", "onder"];
+    for p in PARTS.iter().filter(|_| prefixes == 0) {
+        let n = p.chars().count();
+        if w.len() < n + 4 || !p.chars().zip(w).all(|(c, l)| l.c == c && !l.brk && l.force == Force::None && !l.stress) {
+            continue;
+        }
+        let mut rest = Vec::new();
+        read_after(&w[n..], off + n, &mut rest, 1);
+        if rest.first().is_some_and(|s| s.prefix) {
+            read_after(&w[..n], off, out, 2);
+            out.append(&mut rest);
+            return;
+        }
     }
 
     let us = units(w);
@@ -396,10 +459,13 @@ fn read(w: &[Letter], off: usize, out: &mut Vec<Syl>) {
         // "duw", "uw": [y] before w
         let before_w = us.get(v + 1).is_some_and(|c| c.sounds == ["ʋ"]);
         let last = k + 1 == n;
-        let tail: String = w[u.b..].iter().map(|l| l.c).collect();
+        let tail = tail(w, u.b);
+        // the syllable after this one is the word's last, a schwa, and starts with a consonant
+        // other than these: the stem's stressed syllable is here, so its e is no schwa
+        let before_last_schwa = |not: &[&str]| k + 2 == n && final_schwa(w, &us[vs[k + 1]]) && us[vs[k + 1]].single == 'e' && next_onset.first().is_some_and(|c| !not.contains(c));
         let nucleus: &'static str = if let Some(ipa) = u.fixed {
             // "-lijk": "moeilijk", "eindelijke"
-            let lijk = ipa == "ɛi" && k > 0 && u.a > 0 && w[u.a - 1].c == 'l' && w[u.a].c == 'i' && matches!(tail.as_str(), "k" | "ke" | "ken" | "ker" | "ks" | "kheid");
+            let lijk = ipa == "ɛi" && k > 0 && u.a > 0 && w[u.a - 1].c == 'l' && w[u.a].c == 'i' && matches!(tail.as_str(), "k" | "ke" | "ken" | "ker" | "kere" | "ks" | "kst" | "kste" | "kheid" | "kheden");
             if lijk { "ə" } else { ipa }
         } else {
             match (u.single, u.force) {
@@ -409,11 +475,16 @@ fn read(w: &[Letter], off: usize, out: &mut Vec<Syl>) {
                 ('e', _) => {
                     // a diminutive's t before j doesn't make the syllable full ("vogel-tje", "bloeme-tje")
                     let dim = next_onset.first() == Some(&"j") && matches!(coda.as_slice(), ["t"] | ["ɾ", "t"] | ["l", "t"] | ["n", "t"]);
-                    let weak = matches!(coda.as_slice(), ["ɾ"] | ["l"] | ["n"]) && coda_end == v + 2 && !us[v + 1].closes;
+                    // "wandel-de", "luister-de", "lekker-ste"; not "op-mer-ken", "om-hel-zen", "mo-men-ten"
+                    let weak = matches!(coda.as_slice(), ["ɾ"] | ["l"] | ["n"]) && coda_end == v + 2 && !us[v + 1].closes && !before_last_schwa(&["d", "s"]);
+                    // "lekker-ste", "boven-ste"
+                    let weak = weak || (matches!(coda.as_slice(), ["ɾ", "s"] | ["l", "s"] | ["n", "s"]) && next_onset == ["t"] && before_last_schwa(&[]));
+                    // "kin-de-ren", "te-le-foon"; not "op-ge-ven", "mee-ne-men", "pro-ble-men"
+                    let open = !closed && !before_last_schwa(&["ɾ", "l", "n"]);
                     let schwa = if last {
                         !closed || (n > 1 && final_schwa(w, u))
                     } else {
-                        k > 0 && !us[v + 1].vowel && (!closed || weak || dim)
+                        k > 0 && !us[v + 1].vowel && (open || weak || dim)
                     };
                     if schwa {
                         "ə"
@@ -424,7 +495,7 @@ fn read(w: &[Letter], off: usize, out: &mut Vec<Syl>) {
                     }
                 }
                 // "-ig", "-ige", "-igen": [əx], [əɣə]
-                ('i', _) if k > 0 && matches!(tail.as_str(), "g" | "ge" | "gen" | "ger" | "gheid") => "ə",
+                ('i', _) if k > 0 && matches!(tail.as_str(), "g" | "ge" | "gen" | "ger" | "gt" | "gd" | "gde" | "gden" | "gst" | "gste" | "gheid") => "ə",
                 ('a', _) => if closed { "ɑ" } else { "a" },
                 ('i', _) => if closed { "ɪ" } else { "i" },
                 ('o', _) => if closed { "ɔ" } else { "o" },
@@ -432,7 +503,8 @@ fn read(w: &[Letter], off: usize, out: &mut Vec<Syl>) {
                 _ => "i", // y
             }
         };
-        out.push(Syl { onset: std::mem::replace(&mut onset, next_onset), nucleus, coda, text: off + text, prefix: false, stressed: false });
+        let marked = w[u.a..u.b].iter().any(|l| l.stress);
+        out.push(Syl { onset: std::mem::replace(&mut onset, next_onset), nucleus, coda, text: off + text, prefix: false, marked, stressed: false });
         text = next_text;
     }
 }
@@ -441,37 +513,105 @@ fn read(w: &[Letter], off: usize, out: &mut Vec<Syl>) {
 const CLITICS: &[&str] = &["en", "in", "op", "van", "er", "om", "of", "is", "als", "met"];
 
 /// A last syllable that takes the stress ("muziek", "papier", "student", "natuur").
-const STRESSED_ENDS: &[&str] = &["aal", "eel", "ier", "eur", "ief", "iek", "ist", "teit", "uur", "oen", "ant", "ent"];
+const STRESSED_ENDS: &[&str] = &["aal", "eel", "ier", "eur", "ief", "iek", "ist", "teit", "uur", "oen", "ant", "ent", "tion", "tions", "theek"];
 
 /// Words the rules misread, respelled so that they read them right: ə is a schwa, è a short e,
-/// é a long one.
+/// é a long one with the stress, and ˈ puts the stress on the vowel after it.
 #[rustfmt::skip]
 const RESPELLED: &[(&str, &str)] = &[
-    ("het", "hət"), ("een", "ən"), ("'t", "ət"), ("'k", "ək"), ("'n", "ən"), ("'s", "əs"), ("m'n", "mən"), ("z'n", "zən"),
-    ("d'r", "dər"), ("zo'n", "zoon"),
-    ("bijzonder", "biezonder"), ("bijzondere", "biezondere"), ("tevreden", "təvréden"), ("terug", "tərug"),
-    ("meneer", "məneer"), ("mevrouw", "məvrouw"), ("bekend", "bəkènt"), ("bekende", "bəkènde"), ("gewend", "gəwènt"),
-    ("bevel", "bəvèl"), ("hotel", "hotèl"), ("model", "modèl"), ("modern", "modèrn"), ("moderne", "modèrne"),
-    ("dankjewel", "dankjewèl"), ("collega", "colléga"), ("misschien", "mischien"),
+    // little words, and the ones written with an apostrophe
+    ("het", "hət"), ("een", "ən"), ("'t", "ət"), ("'k", "ək"), ("'n", "ən"), ("'s", "əs"), ("'m", "əm"), ("'r", "ər"), ("'ns", "əns"),
+    ("m'n", "mən"), ("z'n", "zən"), ("d'r", "dər"), ("zo'n", "zoon"), ("oh", "oo"), ("ah", "aa"),
+    ("eraan", "èraan"), ("erin", "èrin"), ("erop", "èrop"), ("eruit", "èruit"), ("erover", "èrover"), ("jezelf", "jəzelf"), ("mezelf", "məzelf"),
+    // a first syllable that is a schwa, or a prefix that isn't one
+    ("bijzonder", "biezˈonder"), ("bijzondere", "biezˈondere"), ("tevreden", "təvréden"), ("terug", "tərug"), ("meteen", "məteen"),
+    ("meneer", "məneer"), ("mevrouw", "məvrouw"), ("tegelijk", "təgəleik"), ("ongelijk", "ongəleik"),
+    ("betere", "bˈetere"), ("bezige", "bˈezige"), ("verbeteren", "verbˈeteren"), ("verbetert", "verbˈetert"), ("verbeterd", "verbˈeterd"),
+    ("hersenen", "hˈèrsənən"), ("hersens", "hˈèrsəns"), ("ademen", "adəmen"),
+    // a last e that is no schwa
+    ("bekende", "bəkènde"), ("bevel", "bəvèl"), ("bestel", "bəstèl"), ("herken", "herkˈèn"), ("hotel", "hotˈèl"), ("model", "modˈèl"),
+    ("modern", "modˈèrn"), ("moderne", "modˈèrne"), ("dankjewel", "dankjewˈèl"), ("hoewel", "hoewˈèl"), ("zowel", "zowˈèl"), ("jawel", "jawˈèl"),
+    ("vaarwel", "vaarwˈèl"), ("zover", "zovˈèr"), ("weekend", "wiekènt"), ("concert", "consˈèrt"), ("dessert", "dessˈèrt"), ("expert", "expˈèr"), ("alert", "alˈèrt"),
+    ("proberen", "probéren"), ("studeren", "studéren"),
+    // where the stress is
+    ("vandaag", "vandˈaag"), ("wanneer", "wannˈeer"), ("waarom", "waarˈom"), ("minuut", "minˈuut"), ("vriendin", "vriendˈin"),
+    ("voorbij", "voorbˈij"), ("elkaar", "elkˈaar"), ("opnieuw", "opnˈieuw"), ("omdat", "omdˈat"), ("kapot", "kapˈot"), ("gitaar", "gitˈaar"),
+    ("overal", "overˈal"), ("hallo", "hallˈo"), ("alleen", "allˈeen"), ("ongeveer", "ongevˈeer"), ("helemaal", "helemˈaal"),
+    ("alsjeblieft", "alsjeblˈieft"), ("alstublieft", "alstublˈieft"), ("museum", "muséum"), ("collega", "colléga"), ("misschien", "mischˈien"),
+    ("september", "septˈember"), ("oktober", "oktˈober"), ("november", "novˈember"), ("december", "decˈember"), ("april", "aprˈil"),
+    ("augustus", "augˈustus"), ("januari", "januˈari"), ("februari", "februˈari"), ("theater", "theˈater"), ("natuurlijk", "natˈuurlijk"),
+    // loans
     ("chef", "sjef"), ("chocola", "sjokola"), ("chocolade", "sjokolade"), ("machine", "masjine"), ("douche", "doesje"),
-    ("station", "stasjon"),
 ];
 
-fn letters_of(word: &str) -> (Vec<Letter>, Vec<char>) {
+/// A word's respelling: its own, or with a plural s the one of the word without it ("hotels",
+/// "chefs"; not "eens", which isn't "een" and an s).
+fn respelled(word: &str) -> Option<String> {
+    let find = |w: &str| RESPELLED.iter().find(|(k, _)| *k == w).map(|(_, re)| *re);
+    find(word).map(str::to_string).or_else(|| word.strip_suffix('s').filter(|w| w.chars().count() >= 4).and_then(find).map(|re| format!("{re}s")))
+}
+
+/// A word's letters, and where each one is in the typed word (in chars): an apostrophe or any
+/// other mark between two letters stays with the text around it.
+fn letters_of(word: &str) -> (Vec<Letter>, Vec<usize>) {
     let mut letters = Vec::new();
-    let mut typed = Vec::new();
-    for c in word.chars() {
+    let mut at = Vec::new();
+    let mut stress = false;
+    for (i, c) in word.chars().enumerate() {
         if c == 'ĳ' || c == 'Ĳ' {
-            for (l, t) in [('i', if c == 'Ĳ' { 'I' } else { 'i' }), ('j', if c == 'Ĳ' { 'J' } else { 'j' })] {
-                letters.push(Letter { c: l, brk: false, force: Force::None });
-                typed.push(t);
+            for l in ['i', 'j'] {
+                letters.push(Letter { c: l, brk: false, force: Force::None, stress: std::mem::take(&mut stress) });
+                at.push(i);
             }
-        } else if let Some(l) = letter(c) {
+        } else if let Some(mut l) = letter(c) {
+            l.stress |= std::mem::take(&mut stress);
             letters.push(l);
-            typed.push(c);
+            at.push(i);
+        } else if c == 'ˈ' {
+            // in a respelling: the stress is on the vowel after it
+            stress = true;
         }
     }
-    (letters, typed)
+    (letters, at)
+}
+
+/// Letters typed as a base letter and a combining accent (as decomposed text has them) → the one
+/// letter the rules read: e + ◌̈ is ë, e + ◌́ is é.
+pub(crate) fn normalize_nfc(text: &str) -> std::borrow::Cow<'_, str> {
+    const MARKS: [char; 5] = ['\u{0300}', '\u{0301}', '\u{0302}', '\u{0308}', '\u{0327}'];
+    if !text.contains(MARKS) {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let composed = |base: char, mark: char| -> Option<char> {
+        let lower = base.to_lowercase().next()?;
+        let row = match mark {
+            '\u{0300}' => "aàeèiìoòuù",
+            '\u{0301}' => "aáeéiíoóuú",
+            '\u{0302}' => "aâeêiîoôuû",
+            '\u{0308}' => "aäeëiïoöuü",
+            '\u{0327}' => "cç",
+            _ => return None,
+        };
+        let mut pairs = row.chars();
+        while let (Some(b), Some(c)) = (pairs.next(), pairs.next()) {
+            if b == lower {
+                return if base.is_uppercase() { c.to_uppercase().next() } else { Some(c) };
+            }
+        }
+        None
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match chars.peek().and_then(|m| composed(c, *m)) {
+            Some(one) => {
+                out.push(one);
+                chars.next();
+            }
+            None => out.push(c),
+        }
+    }
+    std::borrow::Cow::Owned(out)
 }
 
 /// Final devoicing ("hand" [hɑnt], "heb" [hɛp]), a w after a vowel as [w], and a sound written
@@ -495,6 +635,11 @@ fn finish(syls: &mut [Syl]) {
 }
 
 fn stress(syls: &mut [Syl], letters: &[Letter], key: &str) {
+    // an acute says where it is ("vóór", "café")
+    if let Some(k) = syls.iter().rposition(|s| s.marked) {
+        syls[k].stressed = true;
+        return;
+    }
     if CLITICS.contains(&key) {
         return;
     }
@@ -504,9 +649,9 @@ fn stress(syls: &mut [Syl], letters: &[Letter], key: &str) {
     let mut at = syls.iter().position(full);
     if n >= 2 && at.is_some() {
         let before = |back: usize| n.checked_sub(back).filter(|&k| full(&syls[k]));
-        if letters.last().is_some_and(|l| l.force == Force::Long) || STRESSED_ENDS.iter().any(|e| word.ends_with(e)) {
+        if STRESSED_ENDS.iter().any(|e| word.ends_with(e)) {
             at = before(1).or(at);
-        } else if word.ends_with("tie") || word.ends_with("ties") || word.ends_with("isch") {
+        } else if ["tie", "ties", "isch", "enten", "anten", "isten"].iter().any(|e| word.ends_with(e)) {
             at = before(2).or(at);
         } else if word.ends_with("ische") {
             at = before(3).or(at);
@@ -526,45 +671,44 @@ struct Parsed {
 }
 
 fn parse(typed: &str) -> Parsed {
-    let key = typed.replace('’', "'").to_lowercase();
+    let typed: Vec<char> = typed.chars().map(|c| if c == '’' { '\'' } else { c }).collect();
     // "auto's", "oma's": the vowel stays long, the s joins it
-    let (stem, plural) = match key.strip_suffix("'s") {
-        Some(s) if s.chars().any(is_letter) => (s.to_string(), true),
-        _ => (key.clone(), false),
-    };
-    let (own, own_typed) = letters_of(&typed.chars().take(if plural { typed.chars().count() - 2 } else { usize::MAX }).collect::<String>());
-    let texts_of = |syls: &[Syl], typed: &[char]| -> Vec<String> {
-        (0..syls.len()).map(|k| typed[syls[k].text.min(typed.len())..syls.get(k + 1).map_or(typed.len(), |s| s.text.min(typed.len()))].iter().collect()).collect()
+    let plural = matches!(typed.as_slice(), [stem @ .., '\'', 's' | 'S'] if stem.iter().any(|c| is_letter(*c)));
+    let stem_len = if plural { typed.len() - 2 } else { typed.len() };
+    let key: String = typed[..stem_len].iter().collect::<String>().to_lowercase();
+    let stem = key.as_str();
+    let (own, at) = letters_of(&typed[..stem_len].iter().collect::<String>());
+    // each syllable's part of the typed word, from its first letter to the next one's
+    let texts_of = |syls: &[Syl]| -> Vec<String> {
+        let start = |k: usize| if k == 0 { 0 } else { syls.get(k).and_then(|s| at.get(s.text)).copied().unwrap_or(typed.len()) };
+        (0..syls.len()).map(|k| typed[start(k)..if k + 1 == syls.len() { typed.len() } else { start(k + 1).max(start(k)) }].iter().collect()).collect()
     };
     let mut syls = Vec::new();
-    let mut texts;
-    if let Some((_, re)) = RESPELLED.iter().find(|(w, _)| *w == stem) {
-        let (letters, _) = letters_of(re);
+    let texts;
+    if let Some(re) = respelled(stem) {
+        let (letters, _) = letters_of(&re);
         read(&letters, 0, &mut syls);
         finish(&mut syls);
-        stress(&mut syls, &letters, &stem);
-        // the spelling as the rules split it, when that is as many syllables
+        stress(&mut syls, &letters, stem);
+        // the spelling as the rules split it, when that is as many syllables; else the word on
+        // its first note
         let mut plain = Vec::new();
         read(&own, 0, &mut plain);
         texts = if plain.len() == syls.len() {
-            texts_of(&plain, &own_typed)
+            texts_of(&plain)
         } else {
-            let mut t = vec![typed.chars().filter(|c| *c == '\'' || is_letter(*c)).collect::<String>()];
-            t.resize(syls.len().max(1), "~".to_string());
-            t.truncate(syls.len());
+            let mut t = vec![typed.iter().collect::<String>()];
+            t.resize(syls.len(), "~".to_string());
             t
         };
     } else {
         read(&own, 0, &mut syls);
         finish(&mut syls);
-        stress(&mut syls, &own, &stem);
-        texts = texts_of(&syls, &own_typed);
+        stress(&mut syls, &own, stem);
+        texts = texts_of(&syls);
     }
     if plural && let Some(last) = syls.last_mut() {
         last.coda.push("s");
-        if let Some(t) = texts.last_mut() {
-            t.push_str("'s");
-        }
     }
     let bare = if syls.is_empty() { units(&own).iter().flat_map(|u| u.sounds.iter().copied()).collect() } else { Vec::new() };
     Parsed { syls, texts, bare }
@@ -639,6 +783,26 @@ impl FrontEnd for Dutch {
     }
 }
 
+/// Pinyin beside Dutch. Both write an acute and a grave: in a Dutch lyric "hé", "hè" and "én" are
+/// Dutch words, so here a word is pinyin when it has a tone digit, a macron or a caron ("ni3",
+/// "nǐ", "mā"), which Dutch doesn't write.
+pub struct PinyinBesideDutch;
+
+impl FrontEnd for PinyinBesideDutch {
+    fn starts(&self, c: char) -> bool {
+        Pinyin.starts(c)
+    }
+    fn continues(&self, c: char) -> bool {
+        Pinyin.continues(c)
+    }
+    fn claims(&self, word: &str) -> bool {
+        word.chars().any(|c| c.is_ascii_digit() || "āēīōūǖǎěǐǒǔǚ".contains(c.to_lowercase().next().unwrap_or(c))) && Pinyin.claims(word)
+    }
+    fn word(&self, word: &str) -> Vec<Syllable> {
+        Pinyin.word(word)
+    }
+}
+
 /// Lyrics → sung syllables with Latin script read as Dutch ([`Lang::Nl`]); other scripts are
 /// routed as usual, and no dictionary is needed.
 pub fn lyrics_to_syllables(text: &str) -> Vec<Syllable> {
@@ -648,7 +812,7 @@ pub fn lyrics_to_syllables(text: &str) -> Vec<Syllable> {
 /// Dutch text → phrases of segments. Phrase punctuation breaks phrases as in English, a question
 /// mark asks; numbers are read out ("1.923,5" → "duizend negen honderd drie en twintig komma vijf").
 pub fn to_phrases(text: &str) -> Vec<Phrase> {
-    let normalized = expand_numbers(&text.replace('’', "'"));
+    let normalized = expand_numbers(&normalize_nfc(text).replace('’', "'"));
     let mut phrases = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut flush = |delim: &str, words: &mut Vec<String>| {
