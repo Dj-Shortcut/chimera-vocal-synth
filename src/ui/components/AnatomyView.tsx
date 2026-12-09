@@ -140,6 +140,17 @@ export function AnatomyView(props: { slots?: SlotsFn; info?: InfoFn; showFormant
     };
   }, [model]);
 
+  // A finger on the face scrolls the page (touch-action: pan-y) unless it grabbed a handle: then
+  // its moves are the drag's, in any direction. A passive listener couldn't say so.
+  useEffect(() => {
+    const canvas = canvasRef.current!;
+    const keep = (e: TouchEvent) => {
+      if (dragRef.current && e.cancelable) e.preventDefault();
+    };
+    canvas.addEventListener("touchmove", keep, { passive: false });
+    return () => canvas.removeEventListener("touchmove", keep);
+  }, []);
+
   const pick = (e: React.PointerEvent): HandleId | null => {
     const r = rendererRef.current;
     const m = model.current;
