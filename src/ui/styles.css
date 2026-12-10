@@ -241,6 +241,13 @@ button.primary.large {
   touch-action: none;
 }
 
+/* The flat face fills a phone's first screen: a finger on it scrolls the page, and only a touch
+   that grabbed a handle is the face's (AnatomyView cancels that touch's moves). The 3D face keeps
+   every touch for turning it. */
+.anatomy:not(.three) canvas {
+  touch-action: pan-y;
+}
+
 .anatomy[data-hover] canvas,
 .anatomy.three canvas {
   cursor: grab;

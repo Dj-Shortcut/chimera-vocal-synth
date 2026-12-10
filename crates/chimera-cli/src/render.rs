@@ -24,6 +24,7 @@ use chimera::phonetics::sing::{
 use chimera::phonetics::songs::{DEMO_SONGS, DemoSong};
 use chimera::phonetics::mandarin::{MandarinLexicon, is_han};
 use chimera::phonetics::syllables::{Lang, lyrics_in, lyrics_to_syllables};
+use chimera::phonetics::dutch;
 use chimera::phonetics::finnish;
 use chimera::phonetics::turkish;
 use chimera::phonetics::{Intonation, Plan, Syllable};
@@ -266,6 +267,20 @@ pub fn text(ctx: &Ctx, a: &[String]) -> Result<(), String> {
         fixed(s.out.len() as f64 / FS, 2),
         fixed(ms, 0)
     );
+    Ok(())
+}
+
+/// Dutch text through its spelling rules and the phrase planner.
+/// `render dutch <out> ["Nederlandse tekst."] [body]`
+pub fn dutch(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+    let name = arg(a, 0, "out/dutch");
+    let text = arg(a, 1, "De zon schijnt over het water.");
+    let body_name = arg(a, 2, "female");
+    let s = say_phrases(&dutch::to_phrases(text), body_name, false)?;
+    println!("{}", s.shown);
+    let file = wav_name(name);
+    ctx.write_wav(&file, &s.out)?;
+    println!("wrote {file}  {} s", fixed(s.out.len() as f64 / FS, 2));
     Ok(())
 }
 
@@ -596,7 +611,7 @@ pub fn notes(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     let vibrato = j["vibrato"].as_f64().unwrap_or(35.0);
     let raw: Vec<[f64; 2]> = serde_json::from_value(j["notes"].clone()).map_err(|e| format!("notes: {e}"))?;
     // "syllables" sing what a language front end wrote; otherwise the lyrics go through the front
-    // ends, Latin script read as "lang" ("en", the default, or "tr")
+    // ends, Latin script read as "lang" ("en", the default, "tr", "fi" or "nl")
     let syl: Vec<Syllable> = if j.get("syllables").is_some() {
         serde_json::from_value(j["syllables"].clone()).map_err(|e| format!("syllables: {e}"))?
     } else {

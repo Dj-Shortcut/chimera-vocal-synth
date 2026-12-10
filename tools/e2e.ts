@@ -726,10 +726,69 @@ async function grabTongueFirst(page: Page, tag: string) {
   if (!at || at.y < to.y + (from.y - to.y) * 0.67) errors.push(`[${tag}] the tongue left the mouth: dragged from ${JSON.stringify(from)} to ${JSON.stringify(to)}, rests at ${JSON.stringify(at)}`);
 }
 
+/**
+ * On a phone the face is most of the first screen, and its canvas took every touch (touch-action:
+ * none) so that a handle could be dragged: a swipe that started on the face scrolled nothing, and
+ * the page looked stuck. A finger on the face scrolls the page; one that grabbed a handle drags it.
+ */
+async function faceScrollsOnAPhone() {
+  const tag = "phone-scroll";
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(`[${tag}] pageerror: ${e.message}`));
+  await page.goto(url, { waitUntil: "networkidle" });
+  await page.getByRole("radio", { name: "Play" }).click();
+  await page.waitForTimeout(400);
+  const cdp = await context.newCDPSession(page);
+  const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
+  const canvas = page.locator(".anatomy canvas");
+  const anatomy = page.locator(".anatomy");
+  const box = (await canvas.boundingBox())!;
+  // a swipe up that starts on the skull, where there is no handle
+  const skull = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height * 0.12) };
+  await cdp.send("Input.synthesizeScrollGesture", { x: skull.x, y: skull.y, yDistance: -200, gestureSourceType: "touch", speed: 600 });
+  await page.waitForTimeout(300);
+  const scrolled = await scrollY();
+  logs.push(`[${tag}] a swipe on the face at ${JSON.stringify(skull)} scrolled the page ${scrolled} px`);
+  if (scrolled < 100) errors.push(`[${tag}] a swipe that started on the face scrolled the page ${scrolled} px, not about 200: the face takes the touch`);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(200);
+  // a finger on the tongue handle (found by hovering, as grabTongueFirst does) drags it up and down
+  const at = (await canvas.boundingBox())!;
+  let tongue: { x: number; y: number } | null = null;
+  for (let y = at.y + 6; y < at.y + at.height && !tongue; y += 16)
+    for (let x = at.x + 6; x < at.x + at.width; x += 16) {
+      await page.mouse.move(x, y);
+      if ((await anatomy.getAttribute("data-hover")) === "tongue") {
+        tongue = { x: Math.round(x), y: Math.round(y) };
+        break;
+      }
+    }
+  if (!tongue) {
+    errors.push(`[${tag}] found no tongue handle on the face`);
+    return void (await context.close());
+  }
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x: tongue!.x, y }] });
+  await touch("touchStart", tongue.y);
+  for (let k = 1; k <= 12; k++) {
+    await touch("touchMove", tongue.y - k * 8);
+    await page.waitForTimeout(16);
+  }
+  await touch("touchEnd");
+  await page.waitForTimeout(300);
+  const dragged = await scrollY();
+  logs.push(`[${tag}] a drag of the tongue handle at ${JSON.stringify(tongue)} scrolled the page ${dragged} px`);
+  if (dragged !== 0) errors.push(`[${tag}] dragging the tongue handle up scrolled the page ${dragged} px: the drag was taken for a swipe`);
+  await page.screenshot({ path: `${outDir}/${tag}.png` });
+  await context.close();
+}
+
 await run({ width: 1440, height: 980 }, "desktop");
 await run({ width: 390, height: 844 }, "mobile");
+await faceScrollsOnAPhone();
 await browser.close();
 console.log("console errors:", errors.length ? "\n" + errors.join("\n") : "none");
-console.log(logs.filter((l) => /load|rate|slow|warn|transcription|example|creature|held|back to|beatbox|silence|sing|octave|retry|tongue|song|video|arrow/i.test(l)).slice(0, 52).join("\n"));
+console.log(logs.filter((l) => /load|rate|slow|warn|transcription|example|creature|held|back to|beatbox|silence|sing|octave|retry|tongue|song|video|arrow|swipe/i.test(l)).slice(0, 52).join("\n"));
 // a run that collected errors fails, so CI and agents can't read it as a pass
 if (errors.length) process.exit(1);
