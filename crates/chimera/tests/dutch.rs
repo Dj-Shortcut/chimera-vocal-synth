@@ -324,6 +324,24 @@ fn an_acute_is_dutch_and_says_the_stress() {
 }
 
 #[test]
+fn pinyin_after_a_dutch_hyphen_keeps_its_whole_syllable() {
+    for (joined, separate) in [("hallo-nǐ", "hallo nǐ"), ("hé-hao3", "hé hao3"), ("hé-hǎo", "hé hǎo")] {
+        let expected = lyrics_to_syllables(separate);
+        assert_eq!(expected.last().unwrap().tone, Some(3));
+        assert_eq!(lyrics_to_syllables(joined), expected, "{joined}");
+    }
+
+    // Inside Dutch, a hyphen splits the spelling without ending the word. A lone one holds it.
+    let syl = lyrics_to_syllables("op-eten zonne-schijn -,");
+    let labels: Vec<_> = syl.iter().map(|s| (s.text.as_str(), s.word_end)).collect();
+    assert_eq!(labels, [("op", false), ("e", false), ("ten", true), ("zon", false), ("ne", false), ("schijn", true), ("~", true)]);
+    assert_eq!(syl[6].melisma, Some(true));
+    assert!(syl[6].phrase_end);
+    // Two attached dashes must not turn into a standalone hold.
+    assert_eq!(lyrics_to_syllables("hé --nǐ"), lyrics_to_syllables("hé nǐ"));
+}
+
+#[test]
 fn a_word_of_any_length_reads_in_a_loop() {
     // a prefix read the rest as a word, once per prefix: 22 000 of them overflowed the stack
     let long = format!("{}a", "ge".repeat(30_000));

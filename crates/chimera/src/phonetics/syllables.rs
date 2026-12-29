@@ -572,7 +572,7 @@ pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: 
             read_lyrics(&nfc, &[&Spanish(g2p), &Pinyin, &Korean, &Russian, &Japanese, &Mandarin(zh)])
         }
         // In Dutch, hé and hè are words. Keep unambiguous pinyin such as nǐ and ni3.
-        Lang::Nl => read_lyrics(&super::dutch::normalize_nfc(text), &[&PinyinBesideDutch, &Dutch, &Korean, &Russian, &Japanese, &Mandarin(zh)]),
+        Lang::Nl => read_lyrics(&super::dutch::normalize_lyrics(text), &[&PinyinBesideDutch, &Dutch, &Korean, &Russian, &Japanese, &Mandarin(zh)]),
         Lang::Fi => {
             let nfc = super::finnish::normalize_nfc(text);
             let mut out = read_lyrics(&nfc, &[&Pinyin, &Finnish, &Korean, &Russian, &Japanese, &Mandarin(zh)]);

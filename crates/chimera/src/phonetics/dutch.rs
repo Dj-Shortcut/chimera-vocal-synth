@@ -580,7 +580,7 @@ fn letters_of(word: &str) -> (Vec<Letter>, Vec<usize>) {
 
 /// Letters typed as a base letter and a combining accent (as decomposed text has them) → the one
 /// letter the rules read: e + ◌̈ is ë, e + ◌́ is é.
-pub(crate) fn normalize_nfc(text: &str) -> std::borrow::Cow<'_, str> {
+fn normalize_nfc(text: &str) -> std::borrow::Cow<'_, str> {
     const MARKS: [char; 5] = ['\u{0300}', '\u{0301}', '\u{0302}', '\u{0308}', '\u{0327}'];
     if !text.contains(MARKS) {
         return std::borrow::Cow::Borrowed(text);
@@ -804,6 +804,23 @@ impl FrontEnd for PinyinBesideDutch {
     fn word(&self, word: &str) -> Vec<Syllable> {
         Pinyin.word(word)
     }
+}
+
+/// Give the router a fresh start at the n of "hallo-nǐ". Otherwise Dutch scans through the
+/// hyphen and takes the n before pinyin can claim it. Keep Dutch splits and lone holds intact.
+pub(crate) fn normalize_lyrics(text: &str) -> std::borrow::Cow<'_, str> {
+    let mut text = normalize_nfc(text);
+    let mut start = 0;
+    while let Some(dash) = text[start..].find('-') {
+        start += dash + 1;
+        let part = text[start..].split(|c| c != '’' && !Pinyin.continues(c)).next().unwrap_or_default();
+        if PinyinBesideDutch.claims(&normalize_apostrophes(part))
+            && text[..start - 1].trim_end_matches('-').ends_with(|c| Dutch.starts(c) || c == '’')
+        {
+            text.to_mut().replace_range(start - 1..start, " ");
+        }
+    }
+    text
 }
 
 /// Lyrics → sung syllables with Latin script read as Dutch ([`Lang::Nl`]); other scripts are
