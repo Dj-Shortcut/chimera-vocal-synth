@@ -735,7 +735,17 @@ fn spoken_length(ipa: &str) -> Option<f64> {
 }
 
 fn vowel_segment(s: &Syl, spoken: bool) -> Segment {
-    Segment { ipa: s.nucleus.to_string(), stress: Some(u8::from(s.stressed)), length: if spoken { spoken_length(s.nucleus) } else { None }, ..Default::default() }
+    // Give ij/ei and ou/au their targets and timing here. A bare ɛi or ɑu in a
+    // hand-written score must keep its old reading. The shared inventory already has ui (œy).
+    let vowel_pair = matches!(s.nucleus, "ɛi" | "ɑu");
+    Segment {
+        ipa: s.nucleus.to_string(),
+        stress: Some(u8::from(s.stressed)),
+        vowel_pair,
+        inherent_ms: (spoken && vowel_pair).then_some([230.0, 120.0]),
+        length: if spoken { spoken_length(s.nucleus) } else { None },
+        ..Default::default()
+    }
 }
 
 /// One word, as typed, to segments with stress.

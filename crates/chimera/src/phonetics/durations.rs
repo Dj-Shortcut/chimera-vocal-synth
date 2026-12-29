@@ -88,8 +88,6 @@ fn table(ipa: &str, lang: Lang) -> Option<(f64, f64)> {
         // Finnish diphthongs (shared duration before `plan_timed` splits them 55/45 in speech);
         // `oi` was handled per language above.
         "ie" | "ʊɔ" | "yœ" | "ɑ̠i" | "ɑ̠u̝" | "ou̝" | "æ̞i" | "œi" | "u̝i" | "yi" | "æ̞y" | "œy" | "eu̝" | "iu̝" | "ey" | "iy" => (230.0, 120.0),
-        // Dutch ij/ei and ou/au share the Finnish diphthong timing (ui is œy above).
-        "ɛi" | "ɑu" => (230.0, 120.0),
         // consonants
         "p" => (85.0, 50.0),
         "t" | "t̪" => (75.0, 50.0),

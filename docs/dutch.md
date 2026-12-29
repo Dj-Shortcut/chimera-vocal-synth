@@ -1,10 +1,10 @@
 # Dutch
 
-Choose **NL** beside **Text is IPA** in Speak or beside the lyrics in Sing. The web app
-remembers one language for both tabs together with the lyrics. English stays the default.
+Choose **NL** in Speak or Sing. The web app remembers one language for both tabs
+together with the lyrics. English stays the default.
 The plugin still reads Latin script as English.
 
-**Native listening feedback is still needed.** Try these examples from the CLI.
+Try these examples from the CLI. Listening feedback on individual words is welcome.
 
 ```sh
 chimera syllables "Witte huizen bij het water" nl
@@ -34,11 +34,14 @@ For `chimera render notes`, use `"lang": "nl"` with the lyrics in the melody fil
 The [shared router](language-front-ends.md) sends Latin words to
 [`dutch.rs`](../crates/chimera/src/phonetics/dutch.rs). Other scripts keep their readers.
 In Sing, `hé`, `hè` and `én` stay Dutch. Valid pinyin with a tone digit or a marked vowel
-outside Dutch spelling (`ni3`, `nǐ`, `mā`, `lǜ`) still goes to Mandarin. In Speak, Dutch words
-and numbers keep their pronunciation next to Han characters.
+outside Dutch spelling (`ni3`, `nǐ`, `mā`, `lǜ`) still goes to Mandarin, including after
+a hyphen in `hallo-nǐ`. In Speak, Dutch words and numbers keep their pronunciation
+next to Han characters.
 
 The reader uses spelling rules and a short list of respellings. It needs no dictionary or
-new vowel calibration. The two new diphthong names, `ɛi` and `ɑu`, combine existing vowels.
+new vowel calibration. The reader marks `ɛi` and `ɑu` with `vowelPair: true` so they take
+one note with two vowel targets. Keep the mark when saving syllables as JSON. Without it
+a hand-written score keeps its previous reading.
 
 | Feature | Reading |
 |---|---|

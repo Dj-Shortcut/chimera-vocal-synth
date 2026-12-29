@@ -163,6 +163,8 @@ export interface Segment {
   wordEnd?: boolean;
   /** start of an internal component of a hyphenated English speech word */
   componentStart?: boolean;
+  /** read two single-letter vowels as a falling diphthong, even in a score with no language */
+  vowelPair?: boolean;
   /** a voiceless stop or affricate's aspiration as its front end decides it */
   aspirated?: boolean;
   /** how long an aspirated stop aspirates (s); unset: 50 ms */

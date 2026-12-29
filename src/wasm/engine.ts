@@ -235,7 +235,7 @@ export function planUtterance(segments: Segment[], options: PlanOptions): Plan {
 }
 
 /** How many planned segments each segment becomes (a diphthong is planned as its two vowels). */
-export function plannedCounts(ipa: string[]): number[] {
+export function plannedCounts(ipa: (string | Segment)[]): number[] {
   return call("plannedCounts", { ipa });
 }
 

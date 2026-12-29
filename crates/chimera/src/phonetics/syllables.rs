@@ -21,7 +21,7 @@ use super::russian::Russian;
 use super::dutch::{Dutch, PinyinBesideDutch};
 use super::finnish::Finnish;
 use super::turkish::Turkish;
-use super::planner::is_vowel;
+use super::planner::segment_is_vowel;
 use super::{Segment, Syllable};
 use serde::{Deserialize, Serialize};
 
@@ -130,7 +130,7 @@ pub fn syllabify_with(segs: &[Segment], is_onset: impl Fn(&[Segment]) -> bool) -
 }
 
 pub(super) fn syllabify_by_length(segs: &[Segment], onset_len: impl Fn(&[Segment]) -> usize) -> Vec<SyllableParts> {
-    let vi: Vec<usize> = segs.iter().enumerate().filter(|(_, s)| is_vowel(&s.ipa, BodyMix::MALE)).map(|(i, _)| i).collect();
+    let vi: Vec<usize> = segs.iter().enumerate().filter(|(_, s)| segment_is_vowel(s, BodyMix::MALE)).map(|(i, _)| i).collect();
     if vi.is_empty() {
         return Vec::new();
     }

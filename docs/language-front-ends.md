@@ -379,6 +379,9 @@ Every front end writes the same thing, one sung syllable per sounding note:
   from a front vowel, forward and up for -n: what tells 安 from 昂 before the closure), and a
   phrase's last coda stays closed until the voice has faded. Unsaid: the off-glide holds the last
   20% of the note and the coda is a consonant after the vowel.
+- `vowelPair` on a segment or nucleus opts into a falling pair of vowel targets (`ɛi` or `ɑu`
+  for Dutch ij/ei or ou/au). The mark stays with the nucleus on a held note. Other symbols
+  keep their existing reading, as do unmarked syllables in saved scores.
 - `offglideShare`: share of a sung diphthong's vowel spent on its second target (`0.05..=0.95`;
   unsaid: `0.20`, English's falling diphthong hold). Finnish uses `0.45` for balanced closing
   diphthongs and `0.60` for opening `ie uo yö`.

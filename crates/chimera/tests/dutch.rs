@@ -3,7 +3,7 @@
 use chimera::anatomy::human::BodyMix;
 use chimera::phonetics::dutch::{lyrics_to_syllables, to_phrases, word};
 use chimera::phonetics::mandarin::MandarinLexicon;
-use chimera::phonetics::planner::is_vowel;
+use chimera::phonetics::planner::{is_vowel, vowel_pair};
 use chimera::phonetics::sing::{SongOptions, SungNote, plan_song};
 use chimera::phonetics::syllables::{Lang, lyrics_in};
 use chimera::phonetics::{Intonation, Segment};
@@ -158,12 +158,19 @@ fn common_loans_keep_their_stress_in_the_plural() {
     assert_eq!(split("Telefoon adres probleem"), "Te-le-foon-a-dres-pro-bleem");
 }
 
+fn vowel(s: &Segment) -> bool {
+    if s.vowel_pair {
+        return vowel_pair(&s.ipa, true).is_some_and(|pair| pair.iter().all(|v| is_vowel(v, BodyMix::MALE)));
+    }
+    is_vowel(&s.ipa, BodyMix::MALE)
+}
+
 #[test]
 fn every_sound_is_in_the_inventory() {
     let text = "De kleine vrouw zingt een mooi nieuw lied over de zee, het huis en de koude nacht. Gelukkig lachen jij en ik bijzonder vrolijk; misschien gaat de deur open! Het meisje met de sjaal tsjilpt nu bij de muur, en de jongen is bang voor de zware bui: hè, wat een pech, juf.";
     for p in to_phrases(text) {
         for s in &p.segments {
-            assert!(is_vowel(&s.ipa, BodyMix::MALE) || chimera::phonetics::inventory::phoneme(&s.ipa, BodyMix::MALE).is_some(), "{}", s.ipa);
+            assert!(vowel(s) || chimera::phonetics::inventory::phoneme(&s.ipa, BodyMix::MALE).is_some(), "{}", s.ipa);
         }
     }
 }
@@ -369,14 +376,14 @@ fn any_input_reads_without_a_panic_and_every_note_can_be_sung() {
         let text: String = (0..len).map(|_| alphabet[rng.next(alphabet.len())]).collect();
         for s in lyrics_to_syllables(&text) {
             assert!(!s.text.is_empty(), "{text:?}: a note without text");
-            assert!(is_vowel(&s.nucleus.ipa, BodyMix::MALE), "{text:?}: nucleus {:?}", s.nucleus.ipa);
+            assert!(vowel(&s.nucleus), "{text:?}: nucleus {:?}", s.nucleus.ipa);
             for c in s.onset.iter().chain(&s.coda) {
                 assert!(known(&c.ipa) && !is_vowel(&c.ipa, BodyMix::MALE), "{text:?}: consonant {:?}", c.ipa);
             }
         }
         for p in to_phrases(&text) {
             assert_eq!(p.words.len(), p.segments.iter().filter(|s| s.word_end == Some(true)).count(), "{text:?}");
-            assert!(p.segments.iter().all(|s| known(&s.ipa)), "{text:?}");
+            assert!(p.segments.iter().all(|s| vowel(s) || known(&s.ipa)), "{text:?}");
         }
     }
     // a word's notes spell the word, whatever it is
